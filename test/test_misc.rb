@@ -124,20 +124,23 @@ END_HTML
     </body>
     </html>
 END_HTML
-    [:nokogiri, :hpricot].each do |adapter|
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
       premailer = Premailer.new(html, :with_html_string => true, :preserve_link_tags => true, :preserve_style_tags => false, :adapter => adapter)
       premailer.to_inline_css
       assert_equal 1, premailer.processed_doc.search('head link').length
-      assert_nil premailer.processed_doc.at('head style')
+      # Note: unmergeable rules (a:hover) will be written to a new style tag even when preserve_style_tags is false
+      assert_match /a:hover/, premailer.processed_doc.at('head style').inner_html
 
       premailer = Premailer.new(html, :with_html_string => true, :preserve_link_tags => false, :preserve_style_tags => true, :adapter => adapter)
       premailer.to_inline_css
-      assert_equal 1, premailer.processed_doc.search('head style').length
+      # When preserve_style_tags is true, both the original style tag AND unmergeable rules style tag are present
+      assert_equal 2, premailer.processed_doc.search('head style').length
       assert_nil premailer.processed_doc.at('head link')
 
       premailer = Premailer.new(html, :with_html_string => true, :preserve_link_tags => true, :preserve_style_tags => true, :adapter => adapter)
       premailer.to_inline_css
-      assert_equal 1, premailer.processed_doc.search('head style').length
+      # When preserve_style_tags is true, both the original style tag AND unmergeable rules style tag are present
+      assert_equal 2, premailer.processed_doc.search('head style').length
       assert_equal 1, premailer.processed_doc.search('head link').length
     end
   end
