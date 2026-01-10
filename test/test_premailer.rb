@@ -1,47 +1,57 @@
-# -*- encoding: UTF-8 -*-
-
-require File.expand_path(File.dirname(__FILE__)) + '/helper'
+# frozen_string_literal: true
+require __dir__ + '/helper'
 
 class TestPremailer < Premailer::TestCase
   def test_special_characters_nokogiri
-    html = 	'<p>cédille c&eacute; & garçon gar&#231;on à &agrave; &nbsp; &amp; &copy;</p>'
+    # Force encoding to ISO-8859 because strings are encoded to UTF-8 by default.
+    # After some recent changes in libxml2 bundled by Nokogiri, some html
+    # entities will be rendered as their ISO-8859-1 representation
+    html = (+"<p>c\xe9dille c&eacute; & gar\xe7on gar&#231;on \xe0 &agrave; &nbsp; &amp; &copy;</p>").force_encoding('iso-8859-1')
     premailer = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri)
     premailer.to_inline_css
-    assert_equal 'c&eacute;dille c&eacute; &amp; gar&ccedil;on gar&ccedil;on &agrave; &agrave; &nbsp; &amp; &copy;', premailer.processed_doc.at('p').inner_html
+    assert_equal (+"c\xE9dille c\xE9 &amp; gar\xE7on gar\xE7on \xE0 \xE0 \xA0 &amp; \xA9").force_encoding('iso-8859-1'), premailer.processed_doc.at('p').inner_html
   end
 
   def test_special_characters_nokogiri_remote
     remote_setup('chars.html', :adapter => :nokogiri)
     @premailer.to_inline_css
-    assert_equal 'c&eacute;dille c&eacute; &amp; gar&ccedil;on gar&ccedil;on &agrave; &agrave; &nbsp; &amp; &copy;', @premailer.processed_doc.at('p').inner_html
+    # Force encoding to ISO-8859 because strings are encoded to UTF-8 by default.
+    assert_equal (+"c\xE9dille c\xE9 &amp; gar\xE7on gar\xE7on \xE0 \xE0 \xA0 &amp; \xA9").force_encoding('iso-8859-1'), @premailer.processed_doc.at('p').inner_html
   end
 
-  #def test_cyrillic_nokogiri_remote
+  def test_utf8_encoding
+    html = "<p>é &nbsp; &copy;</p>"
+    premailer = Premailer.new(html, with_html_string: true, adapter: :nokogiri, input_encoding: 'UTF-8')
+    premailer.to_inline_css
+    assert_equal 'é   ©', premailer.processed_doc.at('p').inner_html
+  end
+
+  # def test_cyrillic_nokogiri_remote
   #  if RUBY_VERSION =~ /1.9/
   #    remote_setup('iso-8859-5.html', :adapter => :nokogiri) #, :encoding => 'iso-8859-5')
   #  	@premailer.to_inline_css
   #    assert_equal Encoding.find('ISO-8859-5'), @premailer.processed_doc.at('p').inner_html.encoding
   #  end
-  #end
+  # end
 
   def test_detecting_html
     [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
       remote_setup('base.html', :adapter => adapter)
-      refute @premailer.is_xhtml?, "Using: #{adapter}"
+      refute @premailer.xhtml?, "Using: #{adapter}"
     end
   end
 
   def test_detecting_xhtml
     [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
       remote_setup('xhtml.html', :adapter => adapter)
-      assert @premailer.is_xhtml?, "Using: #{adapter}"
+      assert @premailer.xhtml?, "Using: #{adapter}"
     end
   end
 
   def test_detecting_plain_text
     [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
       remote_setup('plain.txt', :adapter => adapter)
-      refute @premailer.is_xhtml?, "Using: #{adapter}"
+      refute @premailer.xhtml?, "Using: #{adapter}"
     end
   end
 
@@ -108,7 +118,7 @@ END_HTML
   def test_css_to_attributes
     [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
       html = '<table><td style="background-color: #FFF;"></td></table>'
-      premailer = Premailer.new(html, {:with_html_string => true, :adapter => adapter, :css_to_attributes => true})
+      premailer = Premailer.new(html, { :with_html_string => true, :adapter => adapter, :css_to_attributes => true })
       premailer.to_inline_css
       assert_equal '', premailer.processed_doc.search('td').first.attributes['style'].to_s, "Using: #{adapter}"
       assert_equal '#FFF', premailer.processed_doc.search('td').first.attributes['bgcolor'].to_s, "Using: #{adapter}"
@@ -118,7 +128,7 @@ END_HTML
   def test_avoid_changing_css_to_attributes
     [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
       html = '<table><td style="background-color: #FFF;"></td></table>'
-      premailer = Premailer.new(html, {:with_html_string => true, :adapter => adapter, :css_to_attributes => false})
+      premailer = Premailer.new(html, { :with_html_string => true, :adapter => adapter, :css_to_attributes => false })
       premailer.to_inline_css
       assert_match /background-color: #FFF/, premailer.processed_doc.at_css('td').attributes['style'].to_s, "Using: #{adapter}"
     end
@@ -137,12 +147,12 @@ END_HTML
   end
 
   def test_importing_css_as_string
-    files_base = File.expand_path(File.dirname(__FILE__)) + '/files/'
+    files_base = __dir__ + '/files/'
 
-    css_string = IO.read(File.join(files_base, 'import.css'))
+    css_string = File.read(File.join(files_base, 'import.css'))
 
     [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
-      premailer = Premailer.new(File.join(files_base, 'no_css.html'), {:css_string => css_string, :adapter => adapter})
+      premailer = Premailer.new(File.join(files_base, 'no_css.html'), { :css_string => css_string, :adapter => adapter })
       premailer.to_inline_css
       @doc = premailer.processed_doc
 
@@ -152,14 +162,14 @@ END_HTML
   end
 
   def test_local_remote_check
-    assert Premailer.local_data?( StringIO.new('a') )
-    assert Premailer.local_data?( '/path/' )
-    assert !Premailer.local_data?( 'http://example.com/path/' )
+    assert Premailer.local_data?(StringIO.new('a'))
+    assert Premailer.local_data?('/path/')
+    assert !Premailer.local_data?('http://example.com/path/')
 
     # the old way is deprecated but should still work
-    premailer = Premailer.new( StringIO.new('a'), :adapter => :nokogiri )
+    premailer = Premailer.new(StringIO.new('a'), :adapter => :nokogiri)
     silence_stderr do
-      assert premailer.local_uri?( '/path/' )
+      assert premailer.local_uri?('/path/')
     end
   end
 
@@ -210,8 +220,8 @@ END_HTML
       doc = pm.processed_doc
       assert_nil doc.at('#remove'), "Using: #{adapter}"
       assert_nil doc.at('#keep'), "Using: #{adapter}"
-      hashed_id = doc.at('a')['href'][1..-1]
-      refute_nil doc.at("\##{hashed_id}"), "Using: #{adapter}"
+      hashed_id = doc.at('a')['href'][1..]
+      refute_nil doc.at("##{hashed_id}"), "Using: #{adapter}"
     end
   end
 
@@ -232,19 +242,18 @@ END_HTML
   end
 
   def test_carriage_returns_as_entities
-    html = <<-html
+    html = <<-HTML
     <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
     <html>
     <body>\n\r<p>test</p>\n\r<p>test</p>
     </body></html>
-    html
+    HTML
 
     [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
       pm = Premailer.new(html, :with_html_string => true, :adapter => adapter)
       assert_match /\n/, pm.to_inline_css, "Using: #{adapter}"
     end
   end
-
 
   def test_advanced_selectors
     remote_setup('base.html', :adapter => :nokogiri)
@@ -297,7 +306,48 @@ END_HTML
     pm.to_inline_css
     doc = pm.processed_doc
     assert_equal 'FAFAFA', doc.at('table')['bgcolor']
+  end
 
+  def test_rgb_color_without_commas_and_with_alpha_modifier
+    html = <<-END_HTML
+    <html> <head> <style>table { background-color: rgb(250 250 250 / 1); } </style>
+    <body>
+    <table> <tr> <td> Test </td> </tr> </table>
+    </body> </html>
+    END_HTML
+
+    pm = Premailer.new(html, :with_html_string => true, :rgb_to_hex_attributes => true, :remove_scripts => true, :adapter => :nokogiri)
+    pm.to_inline_css
+    doc = pm.processed_doc
+    assert_equal 'FAFAFA', doc.at('table')['bgcolor']
+  end
+
+  def test_rgb_color_without_commas_and_with_percentage_modifier
+    html = <<-END_HTML
+    <html> <head> <style>table { background-color: rgb(250 250 250 / 15%); } </style>
+    <body>
+    <table> <tr> <td> Test </td> </tr> </table>
+    </body> </html>
+    END_HTML
+
+    pm = Premailer.new(html, :with_html_string => true, :rgb_to_hex_attributes => true, :remove_scripts => true, :adapter => :nokogiri)
+    pm.to_inline_css
+    doc = pm.processed_doc
+    assert_equal 'FAFAFA', doc.at('table')['bgcolor']
+  end
+
+  def test_rgb_color_is_not_matched_without_three_color_arguments
+    html = <<-END_HTML
+    <html> <head> <style>table { background-color: rgb(111 222 / 1); } </style>
+    <body>
+    <table> <tr> <td> Test </td> </tr> </table>
+    </body> </html>
+    END_HTML
+
+    pm = Premailer.new(html, :with_html_string => true, :rgb_to_hex_attributes => true, :remove_scripts => true, :adapter => :nokogiri)
+    pm.to_inline_css
+    doc = pm.processed_doc
+    assert_equal 'rgb(111 222 / 1)', doc.at('table')['bgcolor']
   end
 
   def test_non_rgb_color
@@ -345,7 +395,7 @@ END_HTML
     html_special_characters = "©"
     html_entities_characters = /&#169;/
     expected_html = /#{html_entities_characters}/
-    pm = Premailer.new(html_special_characters, :output_encoding => "US-ASCII", :with_html_string => true, :adapter => :nokogiri, :input_encoding => "UTF-8");
+    pm = Premailer.new(html_special_characters, :output_encoding => "US-ASCII", :with_html_string => true, :adapter => :nokogiri, :input_encoding => "UTF-8")
     assert_match expected_html, pm.to_inline_css
   end
 
@@ -373,8 +423,8 @@ END_HTML
   # Premailer should not identify the html string as a URI. Otherwise the following
   # exception would be raised: ActionView::Template::Error: bad URI(is not URI?)
   def test_line_starting_with_uri_in_html_with_linked_css
-    files_base = File.expand_path(File.dirname(__FILE__)) + '/files/'
-    html_string = IO.read(File.join(files_base, 'html_with_uri.html'))
+    files_base = __dir__ + '/files/'
+    html_string = File.read(File.join(files_base, 'html_with_uri.html'))
 
     premailer = Premailer.new(html_string, :adapter => :nokogiri, :with_html_string => true)
     premailer.to_inline_css
@@ -388,11 +438,139 @@ END_HTML
     pm.to_inline_css
   end
 
-  def silence_stderr(&block)
+  def silence_stderr
     orig_stderr = $stderr
     $stderr = File.open(File::NULL, 'w')
-    block.call
+    yield
   ensure
     $stderr = orig_stderr
+  end
+
+  def test_invalid_css_nokogiri
+    html = <<-END_HTML
+      <html><head> <style type="text/css">
+        h1 {
+          color: !important;
+        }
+      </style></head><body>
+        <div style="color: !important;">Test no color</div>
+      </body></html>
+    END_HTML
+
+    assert_raises(ArgumentError) do
+      pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri)
+      pm.to_inline_css
+    end
+
+    pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri, rule_set_exceptions: false)
+    pm.to_inline_css
+  end
+
+  def test_invalid_wildcard_css_in_head_nokogiri
+    html = <<-END_HTML
+      <html><head> <style type="text/css">
+        * {
+          margin:0px 0px 10px ! 0px;
+        }
+      </style></head><body>
+        <div style="margin:0px 0px 10px ! 0px;"></div>
+      </body></html>
+    END_HTML
+
+    assert_raises(ArgumentError) do
+      pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri)
+      pm.to_inline_css
+    end
+
+    pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri, rule_set_exceptions: false)
+    pm.to_inline_css
+  end
+
+  def test_invalid_shorthand_css_nokogiri
+    html = <<-END_HTML
+      <html><head></head><body>
+      <div style="margin: 0px 0px 0px 0 px;">Test invalid margin</div>
+      </body></html>
+    END_HTML
+
+    assert_raises(ArgumentError) do
+      pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri)
+      pm.to_inline_css
+    end
+
+    pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri, rule_set_exceptions: false)
+    pm.to_inline_css
+  end
+
+  def test_invalid_css_nokogiri_fast
+    html = <<-END_HTML
+      <html><head> <style type="text/css">
+        h1 {
+          color: !important;
+        }
+      </style></head><body>
+        <div style="color: !important;">Test no color</div>
+      </body></html>
+    END_HTML
+
+    assert_raises(ArgumentError) do
+      pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri_fast)
+      pm.to_inline_css
+    end
+
+    pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri_fast, rule_set_exceptions: false)
+    pm.to_inline_css
+  end
+
+  def test_invalid_shorthand_css_nokogiri_fast
+    html = <<-END_HTML
+      <html><head></head><body>
+      <div style="margin: 0px 0px 0px 0 px;">Test invalid margin</div>
+      </body></html>
+    END_HTML
+
+    assert_raises(ArgumentError) do
+      pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri_fast)
+      pm.to_inline_css
+    end
+
+    pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogiri_fast, rule_set_exceptions: false)
+    pm.to_inline_css
+  end
+
+  def test_invalid_css_nokogumbo
+    html = <<-END_HTML
+      <html><head> <style type="text/css">
+        h1 {
+          color: !important;
+        }
+      </style></head><body>
+        <div style="color: !important;">Test no color</div>
+      </body></html>
+    END_HTML
+
+    assert_raises(ArgumentError) do
+      pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogumbo)
+      pm.to_inline_css
+    end
+
+    pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogumbo, rule_set_exceptions: false)
+    pm.to_inline_css
+  end
+
+  def test_invalid_shorthand_css_nokogumbo
+    html = <<-END_HTML
+      <html><head></head><body>
+      <div style="margin: 0px 0px 0px 0 px;">Test invalid margin</div>
+      </body></html>
+    END_HTML
+
+    assert_raises(ArgumentError) do
+      pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogumbo)
+      pm.to_inline_css
+    end
+
+    pm = Premailer.new(html, :with_html_string => true, :adapter => :nokogumbo, rule_set_exceptions: false)
+    pm.to_inline_css
   end
 end
