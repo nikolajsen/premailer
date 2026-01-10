@@ -338,13 +338,9 @@ class Premailer
             @css_parser.load_uri!(link_uri, { :only_media_types => [:screen, :handheld] })
           end
 
-<<<<<<< HEAD
           tag.remove unless @options[:preserve_styles] || @options[:preserve_link_tags]
 
-        elsif tag.to_s.strip =~ /^\<style/i && @options[:include_style_tags]
-=======
         elsif tag.to_s.strip =~ /^<style/i && @options[:include_style_tags]
->>>>>>> upstream/master
           @css_parser.add_block!(tag.inner_html, :base_uri => @base_url, :base_dir => @base_dir, :only_media_types => [:screen, :handheld])
           tag.remove unless @options[:preserve_styles] || @options[:preserve_style_tags]
         end
