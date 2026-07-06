@@ -12,7 +12,7 @@ Premailer is a Ruby gem that processes HTML and CSS to improve email deliverabil
 
 **Fork Status**: Last synced with upstream around September 2020 (commit ae21dda). Upstream has since added ~152 commits including bug fixes, Ruby version updates, and feature improvements.
 
-**Custom Features Added by khh**:
+**Custom Features**:
 
 1. **Individual preservation of link and style tags** (commit f57684e, July 2013)
    - Added `:preserve_link_tags` option - preserves `<link rel=stylesheet>` tags independently
@@ -28,6 +28,15 @@ Premailer is a Ruby gem that processes HTML and CSS to improve email deliverabil
    - Works with Nokogiri adapter only (hpricot was deprecated)
    - **Status**: NOT in upstream - this option does not exist in premailer/premailer
    - **Files modified**: `lib/premailer/premailer.rb`, `lib/premailer/adapter/nokogiri.rb`, `test/test_misc.rb`
+
+3. **`inline-class` attribute** (2026)
+   - Classes listed in an element's `inline-class` attribute take part in CSS rule matching during inlining, exactly as if they were in the `class` attribute
+   - After inlining, the original `class` attribute is restored untouched and the `inline-class` attribute is removed from the output
+   - Purpose: allows classes used purely for inlining to be stripped from the result, while keeping `class` intact for media queries in a preserved style tag (`:remove_classes` cannot be used for this, since it would also remove media-query classes)
+   - Always on and backward compatible - documents without `inline-class` attributes are unaffected
+   - Works with all three adapters (nokogiri, nokogiri_fast, nokogumbo)
+   - **Status**: NOT in upstream
+   - **Files modified**: `lib/premailer/adapter/inline_classes.rb` (new), `lib/premailer.rb`, `lib/premailer/adapter/nokogiri.rb`, `lib/premailer/adapter/nokogiri_fast.rb`, `lib/premailer/adapter/nokogumbo.rb`, `test/test_misc.rb`
 
 **Upstream Changes Since Fork** (2020-present):
 - Ruby version requirements updated (dropped 2.5, 2.6, 2.7 support)

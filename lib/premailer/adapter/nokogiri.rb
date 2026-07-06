@@ -8,12 +8,16 @@ class Premailer
       WIDTH_AND_HIGHT = ['width', 'height'].freeze
 
       include AdapterHelper::RgbToHex
+      include AdapterHelper::InlineClasses
       # Merge CSS into the HTML document.
       #
       # @return [String] an HTML.
       def to_inline_css
         doc = @processed_doc
         @unmergable_rules = CssParser::Parser.new
+
+        # Let inline-class attributes take part in CSS rule matching
+        inline_class_originals = merge_inline_classes!(doc)
 
         # Give all styles already in style attributes a specificity of 1000
         # per http://www.w3.org/TR/CSS21/cascade.html#specificity
@@ -116,6 +120,9 @@ class Premailer
         end
 
         doc = write_unmergable_css_rules(doc, @unmergable_rules) unless @options[:drop_unmergeable_css_rules]
+
+        # Restore original class attributes and strip inline-class attributes
+        restore_inline_classes!(inline_class_originals)
 
         if @options[:remove_classes] || @options[:remove_comments]
           doc.traverse do |el|
