@@ -145,6 +145,70 @@ END_HTML
     end
   end
 
+  def test_inline_class_attribute
+    html = <<END_HTML
+    <html>
+    <head>
+    <style type="text/css">
+      .blue { color: blue; }
+      .bold { font-weight: bold; }
+      @media (max-width: 600px) { .resp { display: none; } }
+    </style>
+    </head>
+    <body>
+    <p id="both" class="resp" inline-class="blue bold">Test</p>
+    <p id="only" inline-class="blue">Test</p>
+    <p id="plain" class="blue">Test</p>
+    </body>
+    </html>
+END_HTML
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      premailer = Premailer.new(html, :with_html_string => true, :preserve_style_tags => true, :adapter => adapter)
+      premailer.to_inline_css
+
+      # inline-class classes are inlined alongside regular classes
+      both = premailer.processed_doc.at('#both')
+      assert_match /color: blue/i, both['style']
+      assert_match /font-weight: bold/i, both['style']
+      # the class attribute is left untouched for e.g. media queries
+      assert_equal 'resp', both['class']
+      assert_nil both['inline-class']
+
+      # inline-class works without a class attribute, and leaves none behind
+      only = premailer.processed_doc.at('#only')
+      assert_match /color: blue/i, only['style']
+      assert_nil only['class']
+      assert_nil only['inline-class']
+
+      # regular class inlining is unaffected
+      plain = premailer.processed_doc.at('#plain')
+      assert_match /color: blue/i, plain['style']
+      assert_equal 'blue', plain['class']
+    end
+  end
+
+  def test_inline_class_attribute_with_remove_classes
+    html = <<END_HTML
+    <html>
+    <head>
+    <style type="text/css"> .blue { color: blue; } </style>
+    </head>
+    <body>
+    <p class="keep" inline-class="blue">Test</p>
+    </body>
+    </html>
+END_HTML
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      premailer = Premailer.new(html, :with_html_string => true, :remove_classes => true, :adapter => adapter)
+      premailer.to_inline_css
+
+      el = premailer.processed_doc.at('p')
+      assert_match /color: blue/i, el['style']
+      assert_nil el['class']
+      assert_nil el['inline-class']
+    end
+  end
+
   def test_unmergable_rules
     html = <<END_HTML
     <html> <head> <style type="text/css"> a { color:blue; } a:hover { color: red; } </style> </head>
