@@ -10,7 +10,7 @@ Premailer is a Ruby gem that processes HTML and CSS to improve email deliverabil
 
 **Origin**: This repository is a fork of `premailer/premailer` (github.com/premailer/premailer), originally forked by Kristoffer Hansen (khh) in 2013 to add functionality needed for Peytz Mail (codename "mercury", located in `../mercury`).
 
-**Fork Status**: Last synced with upstream around September 2020 (commit ae21dda). Upstream has since added ~152 commits including bug fixes, Ruby version updates, and feature improvements.
+**Fork Status**: Last synced with upstream v1.35.0 in December 2026 (PMS-6779, for GHSA-mj3g-jh7r-qcp4 and GHSA-mx8m-qwmr-784p).
 
 **Custom Features**:
 
@@ -38,7 +38,7 @@ Premailer is a Ruby gem that processes HTML and CSS to improve email deliverabil
    - **Status**: NOT in upstream
    - **Files modified**: `lib/premailer/adapter/inline_classes.rb` (new), `lib/premailer.rb`, `lib/premailer/adapter/nokogiri.rb`, `lib/premailer/adapter/nokogiri_fast.rb`, `lib/premailer/adapter/nokogumbo.rb`, `test/test_misc.rb`
 
-**Upstream Changes Since Fork** (2020-present):
+**Upstream Changes Merged Since the 2020 Sync**:
 - Ruby version requirements updated (dropped 2.5, 2.6, 2.7 support)
 - Nokogiri >= 1.16 now required
 - Security: Changed ID generation from MD5 to SHA-256

@@ -110,23 +110,23 @@ class Premailer
   }.freeze
 
   # URI of the HTML file used
-  attr_reader   :html_file
+  attr_reader :html_file
 
   # base URL used to resolve links
-  attr_reader   :base_url
+  attr_reader :base_url
 
   # base directory used to resolve links for local files
   # @return [String] base directory
-  attr_reader   :base_dir
+  attr_reader :base_dir
 
   # unmergeable CSS rules to be preserved in the head (CssParser)
-  attr_reader   :unmergable_rules
+  attr_reader :unmergable_rules
 
   # processed HTML document (Nokogiri/Nokogumbo)
-  attr_reader   :processed_doc
+  attr_reader :processed_doc
 
   # source HTML document (Nokogiri/Nokogumbo)
-  attr_reader   :doc
+  attr_reader :doc
 
   # Warning levels
   module Warnings
@@ -174,6 +174,8 @@ class Premailer
   # @option options [Boolean] :verbose Whether to print errors and warnings to <tt>$stderr</tt>.  Default is false.
   # @option options [Boolean] :io_exceptions Throws exceptions on I/O errors. Default is false.
   # @option options [Boolean] :rule_set_exceptions Throws exceptions on invalid values in CSS Parser rule sets. Default is true.
+  # @option options [Boolean] :allow_local_network Allow css_parser to fetch remote CSS from local/private network hosts (disables its SSRF protection). Default is false.
+  # @option options [Boolean] :allow_local_files Allow <tt>link rel=stylesheet</tt> to read local files (inside the html file's directory, or the current directory when the html is not a file). Default is true when html is a local file path, false otherwise.
   # @option options [Boolean] :include_link_tags Whether to include css from <tt>link rel=stylesheet</tt> tags.  Default is true.
   # @option options [Boolean] :include_style_tags Whether to include css from <tt>style</tt> tags.  Default is true.
   # @option options [String] :input_encoding Manually specify the source documents encoding. This is a good idea. Default is ASCII-8BIT.
@@ -210,6 +212,8 @@ class Premailer
       :debug => false,
       :io_exceptions => false,
       :rule_set_exceptions => true,
+      :allow_local_network => false,
+      :allow_local_files => nil,
       :include_link_tags => true,
       :include_style_tags => true,
       :input_encoding => 'ASCII-8BIT',
@@ -225,6 +229,10 @@ class Premailer
 
     @html_file = html
     @is_local_file = @options[:with_html_string] || Premailer.local_data?(html)
+
+    if @options[:allow_local_files].nil?
+      @options[:allow_local_files] = !@options[:with_html_string] && html.is_a?(String) && Premailer.local_data?(html)
+    end
 
     @css_files = [@options[:css]].flatten
 
@@ -245,7 +253,8 @@ class Premailer
         :absolute_paths => true,
         :import => true,
         :io_exceptions => @options[:io_exceptions],
-        :rule_set_exceptions => @options[:rule_set_exceptions]
+        :rule_set_exceptions => @options[:rule_set_exceptions],
+        :allow_local_network => @options[:allow_local_network]
       }
     )
 
@@ -274,6 +283,29 @@ class Premailer
 
   protected
 
+  # Keep e.g. background-image: image-set(linear-gradient(red, blue), url(a.png))
+  # in CSS: a URL-only HTML background attribute cannot represent its gradient.
+  def css_gradient?(css_attr, merged) # :nodoc:
+    return false unless css_attr == 'background-image'
+
+    # Ignore gradient-like text inside URLs and quoted strings.
+    value = merged[css_attr].gsub(CssParser::URI_RX, '').gsub(CssParser::RE_STRING, '')
+    value.match?(
+      /(?:\A|[,(])\s*                 # Start of a value, list item, or nested function
+        (?:-[a-z]+-)?                 # Optional vendor prefix, e.g. -webkit-
+        (?:repeating-)?               # Optional repeating gradient
+        (?:linear|radial|conic)-gradient\( # Supported gradient function names
+      /ix
+    )
+  end
+
+  # Only left/right floats have an equivalent legacy image alignment.
+  def css_float_without_alignment?(css_attr, merged) # :nodoc:
+    return false unless css_attr == 'float'
+
+    !merged[css_attr].match?(/\A\s*(?:left|right)\s*(?:!important\s*)?;?\s*\z/i)
+  end
+
   def load_css_from_local_file!(path)
     css_block = +''
     path.delete_prefix!('file:')
@@ -288,6 +320,29 @@ class Premailer
     rescue StandardError => e
       raise e if @options[:io_exceptions]
     end
+  end
+
+  MAX_LINKED_CSS_BYTES = 5 * 1024 * 1024
+
+  # Loads css named by an untrusted <link href>: confined to a root directory, regular files only, bounded size.
+  def load_css_from_linked_file!(path)
+    raise IOError, "Not loading #{path}: local files are disabled, use allow_local_files: true" unless @options[:allow_local_files]
+    raise IOError, "Not loading #{path}: file: hrefs are not allowed" if path.start_with?('file:')
+
+    root = File.realpath(@html_file.is_a?(String) && !@options[:with_html_string] ? File.dirname(@html_file) : Dir.pwd)
+    # realpath resolves symlinks, so links inside the root can not point outside of it
+    expanded =
+      begin
+        File.realpath(path)
+      rescue SystemCallError
+        raise IOError, "Not loading #{path}: not a regular file"
+      end
+    raise IOError, "Not loading #{path}: outside of #{root}" unless expanded.start_with?(root + File::SEPARATOR)
+    raise IOError, "Not loading #{path}: not a regular file" unless File.file?(expanded)
+
+    load_css_from_string(File.read(expanded, MAX_LINKED_CSS_BYTES))
+  rescue StandardError => e
+    raise e if @options[:io_exceptions]
   end
 
   def load_css_from_string(css_string)
@@ -332,10 +387,10 @@ class Premailer
 
           if Premailer.local_data?(link_uri)
             warn "Loading css from local file: " + link_uri if @options[:verbose]
-            load_css_from_local_file!(link_uri)
+            load_css_from_linked_file!(link_uri)
           else
             warn "Loading css from uri: " + link_uri if @options[:verbose]
-            @css_parser.load_uri!(link_uri, { :only_media_types => [:screen, :handheld] })
+            @css_parser.load_uri!(link_uri, { :only_media_types => [:screen, :handheld], :integrity => tag.attributes['integrity']&.to_s })
           end
 
           tag.remove unless @options[:preserve_styles] || @options[:preserve_link_tags]
@@ -351,6 +406,28 @@ class Premailer
   # here be deprecated methods
   public
 
+  # Free native Nokogiri/libxml2 memory held by this instance.
+  #
+  # After calling +to_inline_css+ or +to_plain_text+, the Premailer instance
+  # retains live Nokogiri documents that pin native libxml2 memory. Ruby's GC
+  # cannot see this native memory pressure, so in high-throughput scenarios
+  # (e.g. email rendering in Sidekiq workers) native memory can accumulate
+  # unboundedly. Call +cleanup!+ when you are done with the instance to
+  # release that memory immediately.
+  #
+  # After calling this method the instance is no longer usable.
+  def cleanup!
+    @processed_doc&.unlink
+    @doc&.unlink
+    @doc = nil
+    @processed_doc = nil
+    @css_parser = nil
+    @unmergable_rules = nil
+    @html_file = nil
+    @css_warnings = nil
+    @css_files = nil
+  end
+
   # @private
   # @deprecated
   def local_uri?(uri) # :nodoc:
@@ -364,14 +441,14 @@ class Premailer
   def media_type_ok?(media_types)
     media_types = media_types.to_s
     return true if media_types.nil? || media_types.empty?
-    media_types.split(/[\s]+|,/).any? { |media_type| media_type.strip =~ /screen|handheld|all/i }
+    media_types.split(/\s+|,/).any? { |media_type| media_type.strip =~ /screen|handheld|all/i }
   end
 
   def append_query_string(doc, queries)
     return doc if queries.nil?
 
     queries = +queries
-    queries.to_s.gsub!(/^[\?]*/, '').strip!
+    queries.to_s.gsub!(/^\?*/, '').strip!
     return doc if queries.empty?
 
     begin
@@ -382,11 +459,11 @@ class Premailer
 
     warn "Attempting to append_query_string: #{queries}" if @options[:verbose]
 
-    doc.search('a').each do |el|
+    doc.search('a, area').each do |el|
       href = el.attributes['href'].to_s.strip
       next if href.nil? || href.empty?
 
-      next if /[\#\{\[\<\%]/.match?(href[0, 1]) # don't bother with anchors or special-looking links
+      next if /[\#{\[<%]/.match?(href[0, 1]) # don't bother with anchors or special-looking links
 
       begin
         href = Addressable::URI.parse(href)
@@ -397,7 +474,7 @@ class Premailer
         end
 
         if href.scheme && (href.scheme != 'http') && (href.scheme != 'https')
-          puts "Skipping append_query_string for: #{href} because scheme is no good" if @options[:verbose]
+          warn "Skipping append_query_string for: #{href} because scheme is no good" if @options[:verbose]
           next
         end
 
@@ -420,7 +497,7 @@ class Premailer
   # Check for an XHTML doctype
   def xhtml?
     intro = @doc.to_xhtml.strip.split("\n")[0..2].join(' ')
-    is_xhtml = !!(intro =~ /w3c\/\/[\s]*dtd[\s]+xhtml/i)
+    is_xhtml = !!(intro =~ /w3c\/\/\s*dtd\s+xhtml/i)
     warn "Is XHTML? #{is_xhtml.inspect}\nChecked:\n#{intro}" if @options[:debug]
     is_xhtml
   end
@@ -446,14 +523,15 @@ class Premailer
       tags.each do |tag|
         # skip links that look like they have merge tags
         # and mailto, ftp, etc...
-        if /^([\%\<\{\#\[]|data:|tel:|file:|sms:|callto:|facetime:|mailto:|ftp:|gopher:|cid:)/i.match?(tag.attributes[attribute].to_s)
+        if /^([%<{\#\[]|data:|tel:|file:|sms:|callto:|facetime:|mailto:|ftp:|gopher:|cid:)/i.match?(tag.attributes[attribute].to_s)
           next
         end
 
         if /^http/i.match?(tag.attributes[attribute].to_s)
           begin
             merged = Addressable::URI.parse(tag.attributes[attribute])
-          rescue StandardError; next; end
+          rescue StandardError; next
+          end
         else
           begin
             merged = Premailer.resolve_link(tag.attributes[attribute].to_s, base_uri)
@@ -461,7 +539,8 @@ class Premailer
             begin
               next unless escape_attrs
               merged = Premailer.resolve_link(Addressable::URI.escape(tag.attributes[attribute].to_s), base_uri)
-            rescue StandardError; end
+            rescue StandardError
+            end
           end
         end
 
@@ -492,7 +571,7 @@ class Premailer
     elsif base_path.is_a?(Addressable::URI)
       resolved = base_path.join(path)
       Premailer.canonicalize(resolved)
-    elsif base_path.is_a?(String) && base_path =~ (/\A(?:(?:https?|ftp|file):)\/\//i)
+    elsif base_path.is_a?(String) && base_path =~ /\A(?:(?:https?|ftp|file):)\/\//i
       resolved = Addressable::URI.parse(base_path)
       resolved = resolved.join(path)
       Premailer.canonicalize(resolved)
@@ -530,7 +609,7 @@ class Premailer
 
     # Get a list off CSS properties
     @processed_doc.search("*[@style]").each do |el|
-      el.attributes['style'].to_s.gsub(/([\w\-]+)[\s]*:/i) do |_s|
+      el.attributes['style'].to_s.gsub(/([\w-]+)\s*:/i) do |_s|
         properties.push($1)
       end
     end

@@ -9,6 +9,7 @@ class Premailer
 
       include AdapterHelper::RgbToHex
       include AdapterHelper::InlineClasses
+
       # Merge CSS into the HTML document.
       #
       # @return [String] an HTML.
@@ -32,10 +33,10 @@ class Premailer
         # Iterate through the rules and merge them into the HTML
         @css_parser.each_selector(:all) do |selector, declaration, specificity, media_types|
           # Save un-mergable rules separately
-          selector.gsub!(/:link([\s]*)+/i) { |_m| $1 }
+          selector.gsub!(/:link(\s*)+/i) { |_m| $1 }
 
           # Convert element names to lower case
-          selector.gsub!(/([\s]|^)([\w]+)/) { |_m| $1.to_s + $2.to_s.downcase }
+          selector.gsub!(/(\s|^)(\w+)/) { |_m| $1.to_s + $2.to_s.downcase }
 
           if Premailer.media_query?(media_types) || selector =~ Premailer::RE_UNMERGABLE_SELECTORS
             @unmergable_rules.add_rule_set!(CssParser::RuleSet.new(selectors: selector, block: declaration), media_types) unless @options[:preserve_styles]
@@ -50,7 +51,7 @@ class Premailer
               # Try the new index based technique. If not supported, fall back to the old brute force one.
               nodes = match_selector(index, all_nodes, descendants, selector) || doc.search(selector)
               nodes.each do |el|
-                if el.elem? && ((el.name != 'head') && (el.parent.name != 'head'))
+                if el.elem? && (el.name != 'head') && (el.parent.name != 'head')
                   # Add a style attribute or append to the existing one
                   block = "[SPEC=#{specificity}[#{declaration}]]"
                   el['style'] = (el.attributes['style'].to_s ||= '') + ' ' + block
@@ -71,7 +72,7 @@ class Premailer
           style = el.attributes['style'].to_s
 
           declarations = []
-          style.scan(/\[SPEC=([\d]+)\[(.[^\]]*)\]\]/m).each do |declaration|
+          style.scan(/\[SPEC=(\d+)\[(.[^\]]*)\]\]/m).each do |declaration|
             rs = CssParser::RuleSet.new(block: declaration[1].to_s, specificity: declaration[0].to_i)
             declarations << rs
           rescue ArgumentError => e
@@ -89,6 +90,9 @@ class Premailer
           # Duplicate CSS attributes as HTML attributes
           if Premailer::RELATED_ATTRIBUTES.key?(el.name) && @options[:css_to_attributes]
             Premailer::RELATED_ATTRIBUTES[el.name].each do |css_attr, html_attr|
+              next if css_gradient?(css_attr, merged)
+              next if css_float_without_alignment?(css_attr, merged)
+
               if el[html_attr].nil? && !merged[css_attr].empty?
                 new_val = merged[css_attr].dup
 
@@ -232,7 +236,7 @@ class Premailer
           thing = input
         elsif @is_local_file
           @base_dir = File.dirname(input)
-          thing = File.open(input, 'r')
+          thing = File.read(input)
         else
           thing = URI.parse(input).open
         end
@@ -242,7 +246,7 @@ class Premailer
         end
 
         return nil unless thing
-        doc = nil
+        nil
 
         # Handle HTML entities
         if (@options[:replace_html_entities] == true) && thing.is_a?(String)
@@ -252,7 +256,9 @@ class Premailer
         end
         encoding = @options[:input_encoding] || (RUBY_PLATFORM == 'java' ? nil : 'BINARY')
         doc = if @options[:html_fragment]
-          ::Nokogiri::HTML.fragment(thing, encoding)
+          # libxml2 cannot serialize a fragment parsed as binary (sparklemotion/nokogiri#553):
+          # without an encoding, Nokogiri uses the string's own, or UTF-8 if it is binary.
+          ::Nokogiri::HTML.fragment(thing, (encoding unless encoding.to_s.match?(/\A(ASCII-8BIT|BINARY)\z/i)))
         else
           ::Nokogiri::HTML(thing, nil, encoding, &:recover)
         end

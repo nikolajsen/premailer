@@ -1,5 +1,5 @@
 # frozen_string_literal: true
-require 'htmlentities'
+require 'nokogiri'
 
 # Support functions for Premailer
 module HtmlToPlainText
@@ -20,6 +20,9 @@ module HtmlToPlainText
     # text version
     txt.gsub!(/<!-- start text\/html -->.*?<!-- end text\/html -->/m, '')
 
+    # Metadata is not readable text, even when styles are preserved in HTML.
+    txt.gsub!(/<(script|style)\b[^>]*>.*?<\/\1\s*>/im, '')
+
     # replace images with their alt attributes
     # for img tags with "" for attribute quotes
     # with or without closing tag
@@ -34,9 +37,6 @@ module HtmlToPlainText
     # <img alt='' />
     # <img alt=''>
     txt.gsub!(/<img[^>]+?alt='([^']*)'[^>]*>/i, '\1')
-
-    # remove script tags and content
-    txt.gsub!(/<script.*?\/script>/m, '')
 
     # links
     txt.gsub!(/<a\s+([^>]+)>(.*?)<\/a>/im) do |s|
@@ -58,11 +58,11 @@ module HtmlToPlainText
 
     # handle headings (H1-H6)
     txt.gsub!(/(<\/h[1-6]>)/i, "\n\\1") # move closing tags to new lines
-    txt.gsub!(/[\s]*<h([1-6]+)[^>]*>[\s]*(.*)[\s]*<\/h[1-6]+>/i) do |_s|
+    txt.gsub!(/\s*<h([1-6]+)[^>]*>\s*(.*)\s*<\/h[1-6]+>/i) do |_s|
       hlevel = $1.to_i
 
       htext = $2
-      htext.gsub!(/<br[\s]*\/?>/i, "\n") # handle <br>s
+      htext.gsub!(/<br\s*\/?>/i, "\n") # handle <br>s
       htext.gsub!(/<\/?[^>]*>/i, '') # strip tags
 
       # determine maximum line length
@@ -87,12 +87,12 @@ module HtmlToPlainText
     end
 
     # wrap spans
-    txt.gsub!(/(<\/span>)[\s]+(<span)/mi, '\1 \2')
+    txt.gsub!(/(<\/span>)\s+(<span)/mi, '\1 \2')
 
     # lists -- TODO: should handle ordered lists
-    txt.gsub!(/[\s]*(<li[^>]*>)[\s]*/i, '* ')
+    txt.gsub!(/\s*(<li[^>]*>)\s*/i, '* ')
     # list not followed by a newline
-    txt.gsub!(/<\/li>[\s]*(?![\n])/i, "\n")
+    txt.gsub!(/<\/li>\s*(?!\n)/i, "\n")
 
     # paragraphs and line breaks
     txt.gsub!(/<\/p>/i, "\n\n")
@@ -101,9 +101,8 @@ module HtmlToPlainText
     # strip remaining tags
     txt.gsub!(/<\/?[^>]*>/, '')
 
-    # decode HTML entities
-    he = HTMLEntities.new
-    txt = he.decode(txt)
+    # decode HTML entities; a textarea context parses as RCDATA, so a stray "<" stays text
+    txt = Nokogiri::HTML5::DocumentFragment.new(Nokogiri::HTML5::Document.new, txt, "textarea").text
 
     # word wrap
     txt = word_wrap(txt, line_length)
@@ -117,7 +116,7 @@ module HtmlToPlainText
     txt.gsub!(/[ \t]+\n/, "\n") # space at end of lines
 
     # no more than two consecutive newlines
-    txt.gsub!(/[\n]{3,}/, "\n\n")
+    txt.gsub!(/\n{3,}/, "\n\n")
 
     # the word messes up the parens
     txt.gsub!(/\(([ \n])(http[^)]+)([\n ])\)/) do |_s|
