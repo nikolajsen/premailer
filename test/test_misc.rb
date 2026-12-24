@@ -220,9 +220,9 @@ END_HTML
     premailer.to_inline_css
 
     # blue should be inlined
-    refute_match /a:hover[\s]*\{[\s]*color:[\s]*blue[\s]*;[\s]*\}/i, premailer.processed_doc.at('head style').inner_html
+    refute_match /a:hover\s*\{\s*color:\s*blue\s*;\s*\}/i, premailer.processed_doc.at('head style').inner_html
     # red should remain in <style> block
-    assert_match /a:hover[\s]*\{[\s]*color:[\s]*red;[\s]*\}/i, premailer.processed_doc.at('head style').inner_html
+    assert_match /a:hover\s*\{\s*color:\s*red;\s*\}/i, premailer.processed_doc.at('head style').inner_html
   end
 
   def test_drop_unmergable_rules
@@ -285,7 +285,7 @@ END_HTML
 
     premailer = Premailer.new(html, :adapter => :nokogiri, :with_html_string => true)
     premailer.to_inline_css
-    assert_match /a:hover[\s]*\{[\s]*color:[\s]*red;[\s]*\}/i, premailer.processed_doc.at('style').inner_html
+    assert_match /a:hover\s*\{\s*color:\s*red;\s*\}/i, premailer.processed_doc.at('style').inner_html
   end
 
   # in response to https://github.com/alexdunae/premailer/issues#issue/7
@@ -483,6 +483,168 @@ END_HTML
       doc = pm.processed_doc
 
       assert_equal 'color: red; padding: 10px 12px;', doc.at('div').attributes['style'].to_s
+    end
+  end
+
+  def test_folding_shared_rules_does_not_corrupt_them
+    html = <<-END_HTML
+      <html><head><style>
+        td { background-color: #fff; }
+        .x { color: red; }
+      </style></head><body>
+      <table><tr>
+        <td>one</td>
+        <td class="x">two</td>
+      </tr></table>
+      </body></html>
+    END_HTML
+
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      premailer = Premailer.new(html, :with_html_string => true, :adapter => adapter)
+      premailer.to_inline_css
+      tds = premailer.processed_doc.search('td')
+      assert_equal '#fff', tds[0]['bgcolor'], "Using: #{adapter}"
+      assert_equal '#fff', tds[1]['bgcolor'], "Using: #{adapter}"
+      assert_equal 'color: red;', tds[1]['style'], "Using: #{adapter}"
+    end
+  end
+
+  def test_float_none_is_preserved_without_an_align_attribute
+    preserve_options = [false, true]
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      preserve_options.each do |preserve|
+        html = '<img src="#" style="display:inline;float:none !important">'
+        pm = Premailer.new(html, :with_html_string => true, :adapter => adapter, :preserve_style_attribute => preserve)
+        pm.to_inline_css
+        img = pm.processed_doc.at('img')
+        assert_nil img['align'], "Using: #{adapter}, preserve: #{preserve}"
+        assert_match /float: none !important;/, img['style']
+        assert_match /display: inline;/, img['style']
+      end
+    end
+  end
+
+  def test_float_alignment_keeps_supported_values
+    alignments = ['left', 'right']
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      alignments.each do |alignment|
+        html = "<img style='float: #{alignment} !important'>"
+        pm = Premailer.new(html, :with_html_string => true, :adapter => adapter)
+        pm.to_inline_css
+        img = pm.processed_doc.at('img')
+        assert_equal alignment, img['align'], "Using: #{adapter}"
+        refute_match /float:/, img['style']
+      end
+    end
+  end
+
+  def test_unmappable_float_preserves_existing_alignment
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      html = '<style>img { float: none; }</style><img align="right">'
+      pm = Premailer.new(html, :with_html_string => true, :adapter => adapter)
+      pm.to_inline_css
+      img = pm.processed_doc.at('img')
+      assert_equal 'right', img['align'], "Using: #{adapter}"
+      assert_equal 'float: none;', img['style']
+    end
+  end
+
+  def test_float_conversion_can_be_disabled
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      html = '<img style="float: left">'
+      pm = Premailer.new(html, :with_html_string => true, :adapter => adapter, :css_to_attributes => false)
+      pm.to_inline_css
+      img = pm.processed_doc.at('img')
+      assert_nil img['align'], "Using: #{adapter}"
+      assert_equal 'float: left;', img['style']
+    end
+  end
+
+  def test_css_to_attributes_only_applies_to_related_elements
+    html = <<-END_HTML
+      <html><head><style>
+        .x { background-color: #bada55; }
+      </style></head><body>
+      <table><tr><td class="x">cell</td></tr></table>
+      <div class="x">div</div>
+      </body></html>
+    END_HTML
+
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      premailer = Premailer.new(html, :with_html_string => true, :adapter => adapter)
+      premailer.to_inline_css
+      doc = premailer.processed_doc
+      assert_equal '#bada55', doc.at('td')['bgcolor'], "Using: #{adapter}"
+      assert_equal '', doc.at('td')['style'], "Using: #{adapter}"
+      assert_equal 'background-color: #bada55;', doc.at('div')['style'], "Using: #{adapter}"
+      assert_nil doc.at('div')['bgcolor'], "Using: #{adapter}"
+    end
+  end
+
+  def test_css_to_attributes_preserves_existing_html_attributes
+    html = <<-END_HTML
+      <html><head><style>
+        td { background-color: #fff; }
+      </style></head><body>
+      <table><tr>
+        <td>a</td>
+        <td bgcolor="#000">b</td>
+        <td>c</td>
+      </tr></table>
+      </body></html>
+    END_HTML
+
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      premailer = Premailer.new(html, :with_html_string => true, :adapter => adapter)
+      premailer.to_inline_css
+      tds = premailer.processed_doc.search('td')
+      assert_equal ['#fff', '#000', '#fff'], tds.map { |td| td['bgcolor'] }, "Using: #{adapter}"
+      assert_equal ['', '', ''], tds.map { |td| td['style'] }, "Using: #{adapter}"
+    end
+  end
+
+  def test_repeated_identical_style_attributes_fold_identically
+    html = <<-END_HTML
+      <html><head><style>
+        p { padding: 1px; }
+      </style></head><body>
+      <p style="color: green">a</p>
+      <p style="color: green">b</p>
+      </body></html>
+    END_HTML
+
+    expected = ['color: green; padding: 1px;'] * 2
+    [:nokogiri, :nokogiri_fast, :nokogumbo].each do |adapter|
+      premailer = Premailer.new(html, :with_html_string => true, :adapter => adapter)
+      premailer.to_inline_css
+      styles = premailer.processed_doc.search('p').map { |p| p['style'] }
+      assert_equal expected, styles, "Using: #{adapter}"
+    end
+  end
+
+  def test_selectors_requiring_a_class_absent_from_the_document_are_not_searched
+    html = <<~END_HTML
+      <html><body>
+      <p class="intro lead">Intro</p>
+      <a href="doc.pdf">PDF</a>
+      </body></html>
+    END_HTML
+    css = '.missing p { color: red; } p.intro.missing { color: red; } .intro.lead { color: blue; } ' \
+          'a[href$=".pdf"] { color: green; } p .x, p.lead { font-weight: bold; }'
+
+    [false, true].each do |html_fragment|
+      premailer = Premailer.new(html, adapter: :nokogiri, with_html_string: true, css_string: css, html_fragment: html_fragment)
+      searched = []
+      premailer.processed_doc.define_singleton_method(:search) do |*args|
+        searched << args.first
+        super(*args)
+      end
+      premailer.to_inline_css
+
+      assert_empty searched.grep(/missing/)
+
+      assert_equal 'color: blue; font-weight: bold;', premailer.processed_doc.at('p')['style']
+      assert_equal 'color: green;', premailer.processed_doc.at('a')['style']
     end
   end
 end

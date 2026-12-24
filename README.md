@@ -39,6 +39,9 @@ premailer.warnings.each do |w|
 end
 ```
 
+The plain-text version excludes the contents of `<style>` and `<script>`
+elements, including styles retained in HTML with `preserve_styles: true`.
+
 ## Adapters
 
 1. nokogiri (default)
@@ -52,6 +55,10 @@ Picking an adapter:
 ```ruby
 Premailer::Adapter.use = :nokogiri_fast
 ```
+
+When converting image CSS to HTML attributes, only `float: left` and
+`float: right` become `align` attributes. Other values, such as `float: none`,
+remain in the inline style because they have no equivalent HTML alignment.
 
 ## Ruby Compatibility
 
@@ -71,6 +78,9 @@ Premailer looks for a few CSS attributes that make working with tables a bit eas
 | data-premailer="ignore" | Available on `link` and `style` elements. Premailer will ignore these elements entirely. |
 
 Each of these CSS declarations will be copied to appropriate element's attribute.
+
+Background image URLs on tables are copied to the HTML `background` attribute.
+Gradients remain in inline CSS because that attribute only supports image URLs.
 
 For example
 
@@ -126,6 +136,25 @@ Premailer.new(
 ```
 
 [available options](https://premailer.github.io/premailer/Premailer.html#initialize-instance_method)
+
+For the current options, see the [constructor source](https://github.com/premailer/premailer/blob/master/lib/premailer/premailer.rb).
+
+Verbose diagnostics are written to stderr. The command-line tool keeps its generated HTML on stdout, including when `--verbose` is enabled.
+
+### Loading CSS from local/private hosts
+
+css_parser 3+ blocks fetching remote CSS (`<link>`, `@import`) from hosts that resolve to loopback/private IPs
+or do not resolve at all, to prevent SSRF.
+Those styles are silently dropped (unless `io_exceptions: true`).
+To allow them, when the html is trusted:
+```ruby
+Premailer.new(html, with_html_string: true, allow_local_network: true)
+```
+
+### Subresource Integrity
+
+Remote `<link rel="stylesheet">` tags with an `integrity` attribute are verified before inlining.
+A stylesheet whose hash does not match is dropped (or raises `CssParser::IntegrityError` with `io_exceptions: true`).
 
 ## Support for CSS variables
 
@@ -208,6 +237,29 @@ A few areas that are particularly in need of love:
 
 * Improved test coverage
 * Move un-repeated background images defined in CSS for Outlook
+
+## Generating API documentation
+
+Generate the API reference with [YARD](https://yardoc.org/) from the repository root:
+
+```sh
+bundle install
+bundle exec yard doc
+```
+
+Open the generated files in a browser. On macOS:
+
+```sh
+open doc/index.html # all docs
+open doc/Premailer.html # constructor and its options
+```
+
+The generated `doc/` and `.yardoc/` directories are ignored by Git.
+
+To update the [hosted documentation](https://premailer.github.io/premailer/), a maintainer
+regenerates the reference for the desired version and copies the contents of `doc/` to
+the root of the [`gh-pages` branch](https://github.com/premailer/premailer/tree/gh-pages).
+After reviewing, committing, and pushing those changes, GitHub Pages publishes that branch's root.
 
 ## Credits and code
 

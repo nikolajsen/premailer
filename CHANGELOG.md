@@ -2,6 +2,46 @@
 
 ### Unreleased
 
+### Version 1.35.0
+
+- `<link rel="stylesheet">` only reads local files when the html is a file path or
+  `allow_local_files: true`, and then only regular files below the html file's directory (or the current directory),
+  never `file:` hrefs, at most 5 MiB. Blocked or unreadable files raise `IOError` with `io_exceptions: true`
+
+### Version 1.34.0
+
+- Improve parse speed for id and attribute selectors
+
+### Version 1.33.0
+
+* Remote `<link rel="stylesheet">` tags with an `integrity` attribute are verified before inlining
+* Drop the archived `htmlentities` dependency: plain-text output decodes entities with Nokogiri's HTML5 parser, like browsers do
+* Nokogiri adapter: skip the document search of selectors requiring a class no element carries, which cannot match
+* Send verbose skipped-link diagnostics to stderr so command-line HTML output stays clean.
+* Preserve unmappable image float values in CSS instead of creating invalid align attributes (#179).
+* Omit style and script metadata content from plain-text output (#255).
+* Preserve gradient backgrounds in inline CSS instead of moving them to the URL-only HTML `background` attribute.
+* Fix `html_fragment` returning an empty string with the default `input_encoding` in the `nokogiri` and `nokogiri_fast` adapters: fragments without an explicit encoding now use the string's own encoding, or UTF-8 when it is binary (#487).
+* Verify Subresource Integrity of `<link rel="stylesheet" integrity="...">` stylesheets before inlining them (requires css_parser 3.1+)
+
+### Version 1.32.0
+
+* Add `allow_local_network` option to allow css_parser 3+ to fetch CSS from local/private hosts
+
+### Version 1.31.0
+
+* Append link_query_string to <area> tags too
+
+### Version 1.30.0
+* Nokogiri adapter: track matched rules per node instead of `[SPEC=n[...]]` style-attribute markers and cache style folding per unique rule combination — 5-6x faster `to_inline_css` on large documents with identical output. Elements whose only matched rule has an invalid declaration now keep `style=""` (matching marker behavior) when `rule_set_exceptions` is disabled.
+
+### Version 1.29.0
+* memory leak fix: nil @html_file and auxiliary ivars in cleanup
+
+### Version 1.28.0
+* drop EOL rubies
+* add cleanup! to reclaim memory
+
 ### Version 1.27.0
 * Support multiline inline styles [issue](https://github.com/premailer/premailer/issues/458)
 

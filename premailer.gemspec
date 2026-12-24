@@ -10,11 +10,10 @@ Gem::Specification.new "premailer", Premailer::VERSION do |s|
   s.author  = "Alex Dunae"
   s.files            = `git ls-files lib misc LICENSE.md README.md`.split("\n")
   s.executables      = ['premailer']
-  s.required_ruby_version = '>= 3.0' # keep in sync with .github/workflows/actions.yml and .rubocop.yml
+  s.required_ruby_version = '>= 3.3' # keep in sync with .github/workflows/actions.yml and .rubocop.yml
   s.metadata["yard.run"] = "yri" # use "yard" to build full HTML docs.
   s.metadata['rubygems_mfa_required'] = 'true'
 
-  s.add_runtime_dependency 'addressable'
-  s.add_runtime_dependency 'css_parser', '>= 1.19.0'
-  s.add_runtime_dependency 'htmlentities', ['>= 4.0.0']
+  s.add_dependency 'addressable'
+  s.add_dependency 'css_parser', '>= 3.1.0'
 end
